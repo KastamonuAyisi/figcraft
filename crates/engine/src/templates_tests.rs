@@ -231,3 +231,46 @@ fn building_stays_within_its_time_budget() {
         assert!(took < budget, "{} took {took:?}, over {budget:?}", t.id);
     }
 }
+
+/// The watch-face starter keeps its preview contract: semantic complication
+/// layer names, circular clipped frames and hands at the exact 10:08:36
+/// preview-time angles (hour 304.3°, minute 51.6°).
+#[test]
+fn watch_face_template_keeps_its_preview_contract() {
+    let doc = built("watch-face");
+    let json = json_of(&doc);
+    for name in ["comp_steps", "comp_hr", "comp_battery", "Watch face", "Watch face AOD", "hand_hour", "hand_minute"] {
+        assert!(json.contains(name), "watch-face: missing layer {name}");
+    }
+    // Hand angles live in the affine transform: the angle is
+    // atan2(m[1], m[0]) in degrees, normalised to [0, 360). At the advertised
+    // 10:08:36 preview time the hour hand sits at 304.3° and the minute at 51.6°.
+    let value: Value = serde_json::from_str(&json).unwrap();
+    let mut angles: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+    fn collect(v: &Value, out: &mut std::collections::BTreeMap<String, f64>) {
+        match v {
+            Value::Object(map) => {
+                if let (Some(Value::String(name)), Some(Value::Array(m))) = (map.get("name"), map.get("transform")) {
+                    if let [Some(a), Some(b), ..] = [m.first().and_then(Value::as_f64), m.get(1).and_then(Value::as_f64)] {
+                        out.entry(name.clone()).or_insert_with(|| b.atan2(a).to_degrees().rem_euclid(360.0));
+                    }
+                }
+                for child in map.values() {
+                    collect(child, out);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    collect(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    collect(&value, &mut angles);
+    let close = |got: f64, want: f64| (got - want).abs() < 0.1;
+    assert!(angles.get("hand_hour").is_some_and(|r| close(*r, 304.3)), "watch-face: hour hand must sit at the 10:08:36 angle (304.3°)");
+    assert!(angles.get("hand_minute").is_some_and(|r| close(*r, 51.6)), "watch-face: minute hand must sit at the 10:08:36 angle (51.6°)");
+    assert!(json.contains("\"radii\":[233"), "watch-face: frames must be circular (corner radii 233)");
+    assert!(json.contains("\"clip\":true"), "watch-face: frames must clip their contents");
+}
