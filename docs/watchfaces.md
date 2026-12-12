@@ -81,7 +81,8 @@ the handoff bridge (read-only; it exports no PNGs itself):
 2. Run **Dial slices → Export slice manifest…** and save the offered
    `MANIFEST.json`.
 3. Export each listed layer from FigCraft as a tight-cropped 1× RGBA PNG
-   (`contentsOnly`), named as the manifest's `file` field says
+   (`contentsOnly`), except the entries baked into the frame background (see
+   below), named as the manifest's `file` field says
    (`A100_001_<layer>.png`, sequence continuing across frames). If bulk import
    ever rejects the suffixed names, fall back to plain `A100_xxx.png` and work
    from the manifest mapping. Include the root frame's background fill in the
@@ -101,6 +102,23 @@ the handoff bridge (read-only; it exports no PNGs itself):
    (ticks, rings, fumé). Exporting the unchanged frame bakes fixed copies of
    the hands and complications into the background PNG, underneath the
    dynamic slices that repeat them; restore visibility after the export.
+
+   Skip the manifest entries that the background already bakes in: the
+   starter's `bg_dial` ground and its `mtick_*`/`idx_*` ticks and rings list
+   beside the dynamic slices, but they are part of the frame background
+   render, so ship
+   them only through that PNG, never as their own files — otherwise the same
+   pixels ship twice, overlapping.
+
+   Give the frame background export its own mapping, since the manifest lists
+   the frame's descendants and not the frame itself: the frame PNG therefore
+   has no `file` or placement entry, and must not reuse a child layer's.
+   Continue the manifest's sequence with the frame's name in the layer slot
+   (`A100_<n>_S01_ACTIVE.png`, `A100_<n>_S01_AOD.png`). Its placement is the
+   frame origin, not a tight-bounds estimate: the slice covers the full
+   466×466 canvas with its top-left at (0, 0), so `offsetFromCenter` is (0, 0)
+   and `tightBoundsEstimate` is the whole frame box, not the ornament's
+   content bounds.
 
    Keep the ground layer in the background slice only. Hand and complication
    slices stay transparent: a dial-sized ground placed behind a hand slice
