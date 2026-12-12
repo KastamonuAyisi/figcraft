@@ -88,10 +88,23 @@ the handoff bridge (read-only; it exports no PNGs itself):
    exported images for both the active and AOD faces — the starter frames
    carry it as the frame fill (`Dial/Background` on the active face, black on
    the AOD twin), so export through a path that includes that fill (for
-   example by keeping a `bg_` ground layer as the rearmost layer of each
-   slice, or exporting the frame itself as the background slice) rather than
-   layer-only transparent crops, which lose the dial ground behind the
-   ticks and hands. The tight-cropped 1× RGBA requirement is unchanged.
+   example by keeping a `bg_` ground layer as the rearmost layer of the
+   background slice only, or exporting the frame itself as the background
+   slice) rather than layer-only transparent crops, which lose the dial ground
+   behind the ticks and hands. The tight-cropped 1× RGBA requirement is
+   unchanged.
+
+   Isolate the background before exporting the frame itself: hide every layer
+   that also ships as a slice of its own — hands (`hand_*`), complications and
+   their children (`comp_*`), time digits (`time_*`), date and signature
+   widgets — so the frame renders only the ground and the static ornament
+   (ticks, rings, fumé). Exporting the unchanged frame bakes fixed copies of
+   the hands and complications into the background PNG, underneath the
+   dynamic slices that repeat them; restore visibility after the export.
+
+   Keep the ground layer in the background slice only. Hand and complication
+   slices stay transparent: a dial-sized ground placed behind a hand slice
+   rotates with that hand and covers the other slices.
 
 Containers and their children both appear in the manifest (the starter's
 `comp_stats` row is listed beside `comp_steps`/`comp_hr`/`comp_battery`).
