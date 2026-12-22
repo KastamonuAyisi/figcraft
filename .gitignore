@@ -1,0 +1,29 @@
+# Build outputs
+*.log
+*.pyc
+__pycache__/
+*.pyo
+*.so
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Editor state
+.editorconfig
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*.cache
+
+# Environment
+.env
+.env.*
