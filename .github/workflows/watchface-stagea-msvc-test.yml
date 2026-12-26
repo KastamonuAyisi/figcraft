@@ -1,0 +1,72 @@
+name: Watchface Stage A MSVC smoke (test only)
+on:
+  push:
+    branches: ['test/watchface-stagea-msvc-20261226']
+permissions:
+  contents: read
+concurrency:
+  group: watchface-stagea-msvc-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    if: github.repository == 'KastamonuAyisi/figcraft' && github.ref == 'refs/heads/test/watchface-stagea-msvc-20261226'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: always
+      FIGCRAFT_BUILD_CHANNEL: nightly-v1
+      FIGCRAFT_VERSION: '0.21.0-nightly.20261226.1.1.g747f800944dd'
+      FIGCRAFT_REQUIRE_WINRES: '1'
+      CRAFT_FONTS_REQUIRED: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify test commit scope
+        run: |
+          $parent = git rev-parse HEAD^
+          if ($LASTEXITCODE -ne 0 -or $parent.Trim() -cne '747f800944dd2abfc90a56e606694f5a2c32c27f') { throw 'Unexpected base commit' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 28 -or $changed -notcontains '.github/workflows/watchface-stagea-msvc-test.yml') { throw 'Unexpected test commit scope' }
+          Write-Output "Base: $parent; changed paths: $($changed.Count); head: $env:GITHUB_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-fonts
+          ref: 24784f1552471dad877558495d2f3acfc50430c5
+          path: craft-fonts
+          persist-credentials: false
+      - name: Install pinned Rust target (hosted runner only)
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+          rustc +1.95.0 -vV
+          cargo +1.95.0 --version
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | Select-Object Name,Free
+      - name: Build unsigned development executable
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          FIGCRAFT_BUILD_SHA: ${{ github.sha }}
+        run: |
+          cargo +1.95.0 build --locked -p figcraft --bin figcraft --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Verify loader, exact version and binary SHA256
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'target/x86_64-pc-windows-msvc/debug/figcraft.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing executable' }
+          $item = Get-Item -LiteralPath $exe
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          Write-Output "Binary bytes: $($item.Length); SHA256: $sha"
+          $output = & $exe --version 2>&1
+          $code = $LASTEXITCODE
+          Write-Output "Exit code: $code; version: $output"
+          if ($code -ne 0) { throw "Executable loader/version failed: $code" }
+          $expected = 'FigCraft 0.21.0-nightly.20261226.1.1.g747f800944dd (nightly-v1)'
+          if (($output -join "`n").Trim() -cne $expected) { throw 'Unexpected version string' }
+          "MSVC headless smoke only. Bytes: $($item.Length). SHA256: $sha. No GUI/HWT/release verification." >> $env:GITHUB_STEP_SUMMARY
