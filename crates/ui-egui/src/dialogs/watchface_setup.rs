@@ -42,6 +42,13 @@ enum FrameProfile {
 }
 
 impl FrameProfile {
+    fn dimensions(self) -> (u32, u32) {
+        match self {
+            Self::Hwhd09 => (SIDE, SIDE),
+            Self::Hwhd13 => (408, 480),
+        }
+    }
+
     fn from_dimensions(width: f64, height: f64) -> Result<Self, SetupError> {
         if width == f64::from(SIDE) && height == f64::from(SIDE) {
             Ok(Self::Hwhd09)
@@ -105,14 +112,15 @@ fn mode_index(mode: SampleMode) -> usize {
     }
 }
 
-fn cell_ok(cell: PixelCell) -> bool {
+fn cell_ok(profile: FrameProfile, cell: PixelCell) -> bool {
+    let (width, height) = profile.dimensions();
     cell.width != 0
         && cell.height != 0
-        && cell.x.checked_add(cell.width).is_some_and(|x| x <= SIDE)
-        && cell.y.checked_add(cell.height).is_some_and(|y| y <= SIDE)
+        && cell.x.checked_add(cell.width).is_some_and(|x| x <= width)
+        && cell.y.checked_add(cell.height).is_some_and(|y| y <= height)
 }
 
-fn parse_cell(raw: &[String; 4]) -> Result<PixelCell, SetupError> {
+fn parse_cell(profile: FrameProfile, raw: &[String; 4]) -> Result<PixelCell, SetupError> {
     let mut v = [0u32; 4];
     for (slot, field) in v.iter_mut().zip(raw) {
         if field.is_empty() || field.len() > 3 || !field.bytes().all(|b| b.is_ascii_digit()) {
@@ -122,7 +130,7 @@ fn parse_cell(raw: &[String; 4]) -> Result<PixelCell, SetupError> {
     }
     let [x, y, width, height] = v;
     let c = PixelCell { x, y, width, height };
-    cell_ok(c).then_some(c).ok_or(SetupError::Cells)
+    cell_ok(profile, c).then_some(c).ok_or(SetupError::Cells)
 }
 type RawCells = [[[String; 4]; 5]; 2];
 fn empty_cells() -> RawCells {
@@ -232,15 +240,15 @@ impl WatchfaceSetup {
         let i = ROLES.iter().position(|&r| r == role).ok_or(SetupError::Cells)?;
         self.cancel_suggestion();
         self.cells[mode_index(mode)][i] = [cell.x, cell.y, cell.width, cell.height].map(|n| n.to_string());
-        parse_cell(&self.cells[mode_index(mode)][i]).map(|_| ())
+        parse_cell(self.candidates[0].profile, &self.cells[mode_index(mode)][i]).map(|_| ())
     }
 
-    fn slots(cells: &RawCells, mode: SampleMode) -> Result<Vec<TimeSlot>, SetupError> {
+    fn slots(profile: FrameProfile, cells: &RawCells, mode: SampleMode) -> Result<Vec<TimeSlot>, SetupError> {
         let mut end = 0;
         let mut result = Vec::with_capacity(5);
         for (role, raw) in ROLES.into_iter().zip(&cells[mode_index(mode)]) {
-            let c = parse_cell(raw)?;
-            if !cell_ok(c) || c.x < end {
+            let c = parse_cell(profile, raw)?;
+            if !cell_ok(profile, c) || c.x < end {
                 return Err(SetupError::Cells);
             }
             end = c.x.checked_add(c.width).ok_or(SetupError::Cells)?;
@@ -259,7 +267,7 @@ impl WatchfaceSetup {
             if live.root != identity.root || live.text != identity.text || live.profile != identity.profile {
                 return Err(SetupError::Stale);
             }
-            Ok(WatchfaceKitFace { mode, root: identity.root, text: identity.text, slots: Self::slots(&self.cells, mode)? })
+            Ok(WatchfaceKitFace { mode, root: identity.root, text: identity.text, slots: Self::slots(identity.profile, &self.cells, mode)? })
         };
         Ok(PreparedWatchface {
             source: self.source.clone(),
