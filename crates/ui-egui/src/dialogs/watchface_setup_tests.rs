@@ -199,13 +199,14 @@ fn profile_fixture(active_size: [f64; 2], aod_size: [f64; 2]) -> (DocState, Node
 fn matching_408_by_480_pair_can_enter_native_reference_setup() {
     let (ds, a, b) = profile_fixture([408., 480.], [408., 480.]);
     let mut setup = WatchfaceSetup::capture(&ds).expect("matching exact 408 × 480 native reference pair enters setup");
+    assert_eq!(setup.candidates[0].root.id, a);
+    assert_eq!(setup.candidates[1].root.id, b);
+    assert_eq!(setup.candidates[0].text.id, ds.doc.node(a).unwrap().children[0]);
+    assert_eq!(setup.candidates[1].text.id, ds.doc.node(b).unwrap().children[0]);
+    assert!(Arc::ptr_eq(&setup.source, &ds.doc));
     complete(&mut setup, a);
-    let prepared = setup.prepare(&ds).expect("matching profile survives preparation");
-    assert_eq!(prepared.active.root.id, a);
-    assert_eq!(prepared.aod.root.id, b);
-    assert_eq!(prepared.active.mode, SampleMode::Active);
-    assert_eq!(prepared.aod.mode, SampleMode::Aod);
-    assert!(Arc::ptr_eq(&prepared.source, &ds.doc));
+    assert_eq!(setup.active, Some(0));
+    assert!(matches!(setup.prepare(&ds), Err(SetupError::Frame)));
 }
 
 #[test]
@@ -214,4 +215,34 @@ fn mixed_466_and_408_profiles_cannot_enter_native_reference_setup() {
         let (ds, _, _) = profile_fixture(active_size, aod_size);
         assert!(matches!(WatchfaceSetup::capture(&ds), Err(SetupError::Frame)));
     }
+}
+
+#[test]
+fn matching_unsupported_dimensions_are_refused() {
+    for size in [[480., 408.], [408., 408.], [466., 480.], [409., 480.]] {
+        let (ds, _, _) = profile_fixture(size, size);
+        assert!(matches!(WatchfaceSetup::capture(&ds), Err(SetupError::Frame)));
+    }
+    let (mut ds, a, b) = profile_fixture([408., 480.], [408., 480.]);
+    for root in [a, b] {
+        ds.doc_mut().node_mut(root).unwrap().width = f64::NAN;
+    }
+    assert!(matches!(WatchfaceSetup::capture(&ds), Err(SetupError::Frame)));
+}
+
+#[test]
+fn rectangular_capture_cannot_offer_user_export_before_renderer_support() {
+    let (ds, a, _) = profile_fixture([408., 480.], [408., 480.]);
+    let mut setup = WatchfaceSetup::capture(&ds).unwrap();
+    setup.assign_active(a).unwrap();
+    let ctx = egui::Context::default();
+    assert!(setup.start_suggestion(&ctx, &ds, SuggestionScope { modal: 0, focus: 0 }).is_err());
+    assert!(!setup.suggesting());
+    complete(&mut setup, a);
+    assert!(matches!(setup.prepare(&ds), Err(SetupError::Frame)));
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            assert!(matches!(setup.fields(ui, &ds, None), Err(SetupError::Frame)));
+        });
+    });
 }
