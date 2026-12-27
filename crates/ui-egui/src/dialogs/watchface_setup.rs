@@ -193,11 +193,7 @@ impl WatchfaceSetup {
     fn require_export_profile(&self) -> Result<(), SetupError> {
         // Capture identifies the rectangular profile, but cell/render/ZIP support is not wired yet.
         // No ready object or suggestion may leave this stage before the entire profile is supported.
-        if self.candidates[0].profile == FrameProfile::Hwhd09 {
-            Ok(())
-        } else {
-            Err(SetupError::Frame)
-        }
+        if self.candidates[0].profile == FrameProfile::Hwhd09 { Ok(()) } else { Err(SetupError::Frame) }
     }
 
     pub(super) fn suggested_active(&self) -> Option<NodeId> {
