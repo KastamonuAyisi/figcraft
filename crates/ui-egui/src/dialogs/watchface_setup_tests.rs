@@ -243,3 +243,40 @@ fn rectangular_capture_cannot_offer_user_export_before_renderer_support() {
     });
     out.textures_delta.clear();
 }
+
+#[test]
+fn rectangular_cell_accepts_its_last_pixel() {
+    let (ds, a, _) = profile_fixture([408., 480.], [408., 480.]);
+    let mut setup = WatchfaceSetup::capture(&ds).unwrap();
+    setup.assign_active(a).unwrap();
+    for mode in [SampleMode::Active, SampleMode::Aod] {
+        let cell = PixelCell { x: 407, y: 479, width: 1, height: 1 };
+        assert_eq!(setup.set_cell(mode, SampleRole::HourHigh, cell), Ok(()));
+    }
+}
+
+#[test]
+fn rectangular_cell_rejects_its_first_outside_column() {
+    let (ds, a, _) = profile_fixture([408., 480.], [408., 480.]);
+    let mut setup = WatchfaceSetup::capture(&ds).unwrap();
+    setup.assign_active(a).unwrap();
+    for mode in [SampleMode::Active, SampleMode::Aod] {
+        let cell = PixelCell { x: 408, y: 0, width: 1, height: 1 };
+        assert_eq!(setup.set_cell(mode, SampleRole::HourHigh, cell), Err(SetupError::Cells));
+    }
+}
+
+#[test]
+fn square_cell_preserves_466_pixel_bounds() {
+    let (ds, a, _) = fixture();
+    let mut setup = WatchfaceSetup::capture(&ds).unwrap();
+    setup.assign_active(a).unwrap();
+    for mode in [SampleMode::Active, SampleMode::Aod] {
+        let cell = PixelCell { x: 465, y: 465, width: 1, height: 1 };
+        assert_eq!(setup.set_cell(mode, SampleRole::HourHigh, cell), Ok(()));
+        for (x, y) in [(466, 0), (0, 466)] {
+            let cell = PixelCell { x, y, width: 1, height: 1 };
+            assert_eq!(setup.set_cell(mode, SampleRole::HourHigh, cell), Err(SetupError::Cells));
+        }
+    }
+}
