@@ -240,7 +240,8 @@ fn rectangular_capture_cannot_offer_user_export_before_renderer_support() {
     assert!(!setup.suggesting());
     complete(&mut setup, a);
     assert!(matches!(setup.prepare(&ds), Err(SetupError::Frame)));
-    let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
         assert!(matches!(setup.fields(ui, &ds, None), Err(SetupError::Frame)));
     });
+    out.textures_delta.clear();
 }
