@@ -1,0 +1,77 @@
+name: FigCraft Stage C profile bounds formatting only
+on:
+  push:
+    branches: ['test/watchface-stagec-profile-bounds-fmt-20261228']
+    paths: ['.github/workflows/watchface-stagec-profile-bounds-fmt.yml']
+permissions:
+  contents: read
+concurrency:
+  group: watchface-stagec-profile-bounds-fmt-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fmt:
+    if: github.repository == 'KastamonuAyisi/figcraft' && github.ref == 'refs/heads/test/watchface-stagec-profile-bounds-fmt-20261228' && github.run_attempt == 1 && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SOURCE_SHA: '4ef8e5dac8eab10c5ae50da94b7f4573767bcb80'
+      FMT_SHA: '5f47ab8fb786f3f353dbfd7350524eb08063896e'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact import-only formatting delta
+        run: |
+          set -euo pipefail
+          file=crates/ui-egui/src/dialogs/watchface_cells.rs
+          setup=crates/ui-egui/src/dialogs/watchface_setup.rs
+          tests=crates/ui-egui/src/dialogs/watchface_setup_tests.rs
+          workflow=.github/workflows/watchface-stagec-profile-bounds-fmt.yml
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "$FMT_SHA"
+          test "$(git show -s --format=%P "$FMT_SHA")" = "$SOURCE_SHA"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$workflow"
+          test "$(git diff --name-only "$SOURCE_SHA" "$FMT_SHA")" = "$file"
+          test "$(git rev-parse "$SOURCE_SHA:$file")" = 077bd431c7ba3d809f6227b591d5616ee894f23e
+          test "$(git rev-parse "$FMT_SHA:$file")" = 441cae846eb08b8df6978a48aa0c972b9e8e7960
+          test "$(git hash-object "$file")" = 441cae846eb08b8df6978a48aa0c972b9e8e7960
+          test "$(git rev-parse "$SOURCE_SHA:$setup")" = 1cee683f39325957b5f7344282916d519ed5560d
+          test "$(git hash-object "$setup")" = 1cee683f39325957b5f7344282916d519ed5560d
+          test "$(git rev-parse "$SOURCE_SHA:$tests")" = b82811ca327abda62df08dafb19ca2424a62debf
+          test "$(git hash-object "$tests")" = b82811ca327abda62df08dafb19ca2424a62debf
+          test "$(git rev-parse "$SOURCE_SHA:Cargo.lock")" = 5f76876835763777b3f080771e88ec1a6d421c87
+          test "$(git hash-object Cargo.lock)" = 5f76876835763777b3f080771e88ec1a6d421c87
+          git diff --check "$SOURCE_SHA" HEAD
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          path = "crates/ui-egui/src/dialogs/watchface_cells.rs"
+          before = subprocess.check_output(["git", "show", os.environ["SOURCE_SHA"] + ":" + path])
+          after = Path(path).read_bytes()
+          old = b"use super::{DocState, FrameProfile, PreparedWatchface, RawCells, SampleMode, SetupError, SuggestionScope, WatchfaceKitFace, WatchfaceSetup, recheck};"
+          new = b"use super::{\n    DocState, FrameProfile, PreparedWatchface, RawCells, SampleMode, SetupError, SuggestionScope, WatchfaceKitFace, WatchfaceSetup, recheck,\n};"
+          assert before.count(old) == 1 and after.count(new) == 1
+          assert before.replace(old, new) == after
+          assert after.replace(new, old) == before
+          def norm_import(s):
+              return b"".join(s.split()).replace(b",}", b"}")
+          assert norm_import(old) == norm_import(new)
+          print("PASS: exact import wrapping plus optional trailing comma only; every other source byte unchanged")
+          PY
+          git diff --exit-code
+          git diff --cached --exit-code
+      - name: Formatting check without build or dependency fetch
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          rustfmt +1.95.0 --version
+          cargo +1.95.0 fmt --check -p figcraft-ui-egui
+          test "$(git hash-object crates/ui-egui/src/dialogs/watchface_cells.rs)" = 441cae846eb08b8df6978a48aa0c972b9e8e7960
+          test "$(git hash-object Cargo.lock)" = 5f76876835763777b3f080771e88ec1a6d421c87
+          git diff --exit-code
+          git diff --cached --exit-code
+          echo 'PASS: rustfmt only; earlier native tests remain from the exact source before the import-only formatting correction.' >> "$GITHUB_STEP_SUMMARY"
