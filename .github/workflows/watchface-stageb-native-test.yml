@@ -1,0 +1,197 @@
+name: FigCraft Stage B native regression (test only)
+on:
+  push:
+    branches: ['test/watchface-stageb-regression-20261227']
+    paths: ['.github/workflows/watchface-stageb-native-test.yml']
+permissions:
+  contents: read
+concurrency:
+  group: watchface-stageb-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.repository == 'KastamonuAyisi/figcraft' && github.ref == 'refs/heads/test/watchface-stageb-regression-20261227' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SOURCE_SHA: '8d86d6a2504c8b3c06f96ed2457809d85a389641'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: '3'
+      CRAFT_FONTS_REQUIRED: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source and test workflow scope
+        run: |
+          set -euo pipefail
+          test "$(git show -s --format=%P HEAD)" = "$SOURCE_SHA"
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/watchface-stageb-native-test.yml'
+          git merge-base --is-ancestor d1698dec1ad82ae8fbe2855319af85f8b29c32e6 "$SOURCE_SHA"
+          git diff --name-only d1698dec1ad82ae8fbe2855319af85f8b29c32e6 "$SOURCE_SHA" | sort > "$RUNNER_TEMP/stageb-paths"
+          cat > "$RUNNER_TEMP/stageb-manifest" <<'BLOBS'
+          2445fb5a717be0d5d3bc8699aab406fe5caa4992 crates/engine/src/cmd/file/watchface_kit.rs
+          49afe495dde6d2ae7d4a5f16314b58912a60117c crates/engine/src/cmd/file/watchface_kit_tests.rs
+          90c0bfa9a91ba0e10496fe364f525d573b68e013 crates/engine/src/cmd/file/watchface_variants.rs
+          4db80af20c98598aacc73b7cfed75ccc454c25d0 crates/engine/src/cmd/file/watchface_suggestion.rs
+          909a82c6f6a6d756ff1085ba3a73fec6300cd0a4 crates/engine/src/cmd/file/watchface_suggestion_tests.rs
+          938c5f7534a00a023832424677826faf16e554ef crates/ui-egui/locales/en.toml
+          f1c7dd6081d79d1fc18d866681b7e183a870ac0f crates/ui-egui/src/dialogs/watchface_cells.rs
+          8e5ee40ba15608b41c8f7d5605bf8feb2e3b75d6 crates/ui-egui/src/dialogs/watchface_cells_tests.rs
+          c64f7058cd75c9adb8e8fb00b03f3f6fbfbdbe26 crates/ui-egui/src/dialogs/watchface_export.rs
+          8483a9a2a8c71d121c22edd056eeb15739f878d4 crates/ui-egui/src/dialogs/watchface_export_tests.rs
+          33490941d0235abdb657a4198cbb572b5503d2b8 crates/ui-egui/src/dialogs/watchface_setup.rs
+          81a425749c6b84a95c206d5ae0ccd0c31b34099c crates/ui-egui/src/restore.rs
+          2c4037ef56786b39550afaf9eac4e332298363d0 crates/ui-egui/src/windows.rs
+          BLOBS
+          cut -d' ' -f2 "$RUNNER_TEMP/stageb-manifest" | sort | diff - "$RUNNER_TEMP/stageb-paths"
+          while read -r want path; do
+            test "$(git hash-object "$path")" = "$want"
+            test "$(git rev-parse "$SOURCE_SHA:$path")" = "$want"
+          done < "$RUNNER_TEMP/stageb-manifest"
+          git diff --check d1698dec1ad82ae8fbe2855319af85f8b29c32e6 "$SOURCE_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-fonts
+          ref: 24784f1552471dad877558495d2f3acfc50430c5
+          path: craft-fonts
+          persist-credentials: false
+      - name: Exact native build prerequisites (hosted runner only)
+        run: |
+          set -euo pipefail
+          test "$(git -C craft-fonts rev-parse HEAD)" = 24784f1552471dad877558495d2f3acfc50430c5
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          rustc +1.95.0 -vV
+          cargo +1.95.0 -vV
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev fonts-liberation fontconfig
+          fc-cache -f
+          test "$(fc-match -f '%{family}|%{style}' 'Liberation Mono:style=Regular')" = 'Liberation Mono|Regular'
+          font=$(fc-match -f '%{file}' 'Liberation Mono:style=Regular')
+          test -f "$font"
+          sha256sum "$font"
+          echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts" >> "$GITHUB_ENV"
+          df -h .
+      - name: Locked host dependency and catalog metadata preflight
+        run: |
+          set -euo pipefail
+          host=$(cargo +1.95.0 -vV | sed -n 's/^host: //p')
+          test "$host" = x86_64-unknown-linux-gnu
+          cargo +1.95.0 fetch --locked --target "$host"
+          cargo +1.95.0 metadata --locked --format-version 1 --filter-platform "$host" > "$RUNNER_TEMP/stageb-metadata.json"
+          cargo +1.95.0 metadata --locked --offline --format-version 1 --filter-platform "$host" > /dev/null
+          cargo +1.95.0 fmt --check -p figcraft-engine -p figcraft-ui-egui
+      - name: RED must fail only at intended manual-input assertion
+        run: |
+          set -euo pipefail
+          field=crates/ui-egui/src/dialogs/watchface_cells.rs
+          test "$(git hash-object "$field")" = f1c7dd6081d79d1fc18d866681b7e183a870ac0f
+          cat > "$RUNNER_TEMP/stageb-green.patch" <<'PATCH'
+          diff --git a/crates/ui-egui/src/dialogs/watchface_cells.rs b/crates/ui-egui/src/dialogs/watchface_cells.rs
+          index ce50446d281ed371f1e55acb636f5be0fa2ce92f..f1c7dd6081d79d1fc18d866681b7e183a870ac0f 100644
+          --- a/crates/ui-egui/src/dialogs/watchface_cells.rs
+          +++ b/crates/ui-egui/src/dialogs/watchface_cells.rs
+          @@ -117,17 +117,30 @@
+               }
+           
+               pub(in crate::dialogs) fn poll_suggestion(&mut self, ds: Option<&DocState>, scope: Option<SuggestionScope>) {
+          -        let Some(mut task) = self.suggestion.take() else { return };
+          +        let Some(task) = self.suggestion.take() else { return };
+                   let Some(ds) = ds.filter(|ds| Some(task.scope) == scope && task.revision == ds.revision) else { return };
+                   if task.generation != figcraft_text::layout_generation() {
+                       self.notice = Some(refusal(WatchfaceKitError::Font));
+                       return;
+                   }
+          +        if self.assignments(ds).is_ok() {
+          +            self.suggestion = Some(task);
+          +        }
+          +    }
+          +
+          +    // Non-UI polling must not switch the active editor before queued native input runs.
+          +    fn receive_suggestion(&mut self, ui: &egui::Ui, ds: &DocState, scope: Option<SuggestionScope>) {
+          +        self.poll_suggestion(Some(ds), scope);
+          +        let Some(mut task) = self.suggestion.take() else { return };
+                   let Ok(specs) = self.assignments(ds) else { return };
+                   if let Err(message) = task.receive(ds, &specs) {
+                       self.notice = Some(message);
+          +            ui.ctx().request_repaint();
+                       return;
+                   }
+          +        if task.draft.is_some() {
+          +            ui.ctx().request_repaint();
+          +        }
+                   self.suggestion = Some(task);
+               }
+           
+          @@ -224,8 +237,17 @@
+                           ui.weak(tr("Suggestions require empty fields. Changing ACTIVE clears both tables."));
+                       }
+                   }
+          -        if ui.push_id((grid_id, "manual"), |ui| Self::grid(ui, &mut self.cells, grid_id.with("manual"))).inner {
+          +        let manual = grid_id.with("manual");
+          +        if ui.push_id((grid_id, "manual"), |ui| Self::grid(ui, &mut self.cells, manual)).inner {
+                       self.cancel_suggestion();
+          +        } else if self.suggesting()
+          +            && !ui.memory(|m| {
+          +                let focused = m.focused();
+          +                (0..2usize).any(|i| (0..5usize).any(|j| (0..4usize).any(|k| focused == Some(manual.with((i, j, k))))))
+          +            })
+          +        {
+          +            // A focused empty editor can still receive Text/Paste in the next frame.
+          +            self.receive_suggestion(ui, ds, scope);
+                   }
+                   if self.suggesting() { Ok(None) } else { self.prepare(ds).map(Some) }
+               }
+          PATCH
+          trap 'git restore --source=HEAD -- "$field"' EXIT
+          git apply --reverse --check "$RUNNER_TEMP/stageb-green.patch"
+          git apply --reverse "$RUNNER_TEMP/stageb-green.patch"
+          test "$(git hash-object "$field")" = ce50446d281ed371f1e55acb636f5be0fa2ce92f
+          test "$(git diff --name-only)" = "$field"
+          set +e
+          cargo +1.95.0 test --locked -p figcraft-ui-egui --lib ready_result_does_not_replace_a_focused_manual_editor -- --ignored --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/stageb-red.log"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          test "${statuses[0]}" = 101 && test "${statuses[1]}" = 0
+          grep -Fq 'running 1 test' "$RUNNER_TEMP/stageb-red.log"
+          grep -Eq 'test result: FAILED\. 0 passed; 1 failed;' "$RUNNER_TEMP/stageb-red.log"
+          grep -Eq 'watchface_cells_tests\.rs:(36|239|243|244):[0-9]+' "$RUNNER_TEMP/stageb-red.log"
+          git restore --source=HEAD -- "$field"
+          test "$(git hash-object "$field")" = f1c7dd6081d79d1fc18d866681b7e183a870ac0f
+          git diff --exit-code
+          trap - EXIT
+          echo 'Expected RED observed at intended race assertion (not a compile or font failure).' >> "$GITHUB_STEP_SUMMARY"
+      - name: GREEN and isolated native watchface regression gates
+        run: |
+          set -euo pipefail
+          one() {
+            pkg=$1; name=$2; mode=$3
+            args=()
+            if test "$mode" = ignored; then args+=(--ignored); fi
+            cargo +1.95.0 test --locked -p "$pkg" --lib "$name" -- "${args[@]}" --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/$name.log"
+            grep -Fq 'running 1 test' "$RUNNER_TEMP/$name.log"
+            grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/$name.log"
+            echo "PASS: $name" >> "$GITHUB_STEP_SUMMARY"
+          }
+          one figcraft-ui-egui ready_result_does_not_replace_a_focused_manual_editor ignored
+          one figcraft-ui-egui waiting_result_becomes_applicable_after_untouched_manual_editor_loses_focus ignored
+          for name in editable_ten_cell_preview_needs_a_real_apply_click_and_never_builds cancel_close_reopen_and_switch_tab_back_retire_the_request focus_selection_mode_edits_and_undo_restore_cannot_revive_a_request new_request_discards_old_preview_and_font_change_blocks_the_new_one typing_then_erasing_cancels_and_discard_never_populates_manual_fields native_ui_worker_rendered_2880_minutes_then_writes_verified_archive; do
+            one figcraft-ui-egui "$name" ignored
+          done
+          for name in native_both_modes_cover_each_minute_with_and_without_padding native_current_request_rejects_replaced_source_revision_page_selection_keys_and_edits native_cancel_drop_and_late_completion_cannot_supersede_an_identical_request native_generation_changes_before_work_and_after_computation_are_refused suggested_native_zip_no_padding suggested_native_zip_one_pixel native_pair_exhaustive_zip_has_exact_hashes_dimensions_roles_and_source_provenance installed_mono_native_120_sample_pixels installed_mono_native_exhaustive_1440_minute_pixels; do
+            one figcraft-engine "$name" ignored
+          done
+          cargo +1.95.0 test --locked -p figcraft-engine --lib watchface -- --test-threads=1
+          cargo +1.95.0 test --locked -p figcraft-ui-egui --lib watchface -- --test-threads=1
+          one figcraft-ui-egui every_key_in_the_code_is_in_the_english_catalog_and_no_other normal
+          one figcraft-ui-egui catalogs_have_known_keys_and_matching_placeholders normal
+          one figcraft-ui-egui english_text_is_its_key_except_plurals normal
+          git diff --exit-code
