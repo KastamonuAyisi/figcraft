@@ -1,0 +1,45 @@
+name: FigCraft Stage C 408 capture formatting only
+on:
+  push:
+    branches: ['test/watchface-stagec-408-capture-fmt-20261228']
+    paths: ['.github/workflows/watchface-stagec-408-fmt.yml']
+permissions:
+  contents: read
+jobs:
+  fmt:
+    if: github.repository == 'KastamonuAyisi/figcraft' && github.ref == 'refs/heads/test/watchface-stagec-408-capture-fmt-20261228' && github.run_attempt == 1 && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Verify exact formatting-only changes against tested source
+        run: |
+          set -euo pipefail
+          base=5d234e0b0e02832029f4c5d2e1807741bc4b3a38
+          setup=crates/ui-egui/src/dialogs/watchface_setup.rs
+          tests=crates/ui-egui/src/dialogs/watchface_setup_tests.rs
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 161dda8e00a165aa8c848a3a54dd5098996af019
+          test "$(git rev-parse HEAD^^^)" = "$base"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/watchface-stagec-408-fmt.yml
+          test "$(git diff --name-only "$base" HEAD^)" = "$(printf '%s\n%s' "$setup" "$tests")"
+          test "$(git hash-object "$setup")" = 4359e4f4087476b838787a9664129c45bad17bfa
+          test "$(git hash-object "$tests")" = d62721a5d6b63b2c79aafcaaca88a64bbde662dc
+          for file in "$setup" "$tests"; do
+            git show "$base:$file" | tr -d '[:space:]' > "$RUNNER_TEMP/base.txt"
+            tr -d '[:space:]' < "$file" > "$RUNNER_TEMP/formatted.txt"
+            cmp "$RUNNER_TEMP/base.txt" "$RUNNER_TEMP/formatted.txt"
+          done
+          test "$(git hash-object Cargo.lock)" = 5f76876835763777b3f080771e88ec1a6d421c87
+          git diff --check "$base" HEAD
+      - name: Formatting check with pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          cargo +1.95.0 fmt --check -p figcraft-ui-egui
+          git diff --exit-code
+          git diff --cached --exit-code
+          echo 'Formatting only; native tests previously passed on 5d234e0b. No new runtime claim.' >> "$GITHUB_STEP_SUMMARY"
