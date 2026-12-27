@@ -1,5 +1,5 @@
 //! Native-only review transaction. The worker owns no UI, picker or document write access.
-use super::{DocState, PreparedWatchface, RawCells, SampleMode, SetupError, SuggestionScope, WatchfaceKitFace, WatchfaceSetup, recheck};
+use super::{DocState, FrameProfile, PreparedWatchface, RawCells, SampleMode, SetupError, SuggestionScope, WatchfaceKitFace, WatchfaceSetup, recheck};
 use crate::i18n::tr;
 use figcraft_engine::cmd::file::watchface_kit::{
     WatchfaceKitError,
@@ -16,9 +16,9 @@ struct Draft {
 }
 
 impl Draft {
-    fn validate(&self) -> Result<(), SetupError> {
+    fn validate(&self, profile: FrameProfile) -> Result<(), SetupError> {
         for mode in [SampleMode::Active, SampleMode::Aod] {
-            WatchfaceSetup::slots(&self.cells, mode)?;
+            WatchfaceSetup::slots(profile, &self.cells, mode)?;
         }
         Ok(())
     }
@@ -167,7 +167,7 @@ impl WatchfaceSetup {
         self.poll_suggestion(Some(ds), scope);
         let task = self.suggestion.as_ref().ok_or(SetupError::Stale)?;
         let draft = task.draft.as_ref().ok_or(SetupError::Stale)?;
-        draft.validate()?;
+        draft.validate(self.candidates[0].profile)?;
         let mut task = self.suggestion.take().ok_or(SetupError::Stale)?;
         let draft = task.draft.take().ok_or(SetupError::Stale)?;
         let specs = self.assignments(ds).map_err(|_| SetupError::Stale)?;
@@ -188,6 +188,7 @@ impl WatchfaceSetup {
         }
         let enabled = scope.is_some() && !blurred && !file_access::automated();
         let grid_id = egui::Id::unique(("watchface_fields", scope.map(|s| (s.modal, s.focus)), self.edit_epoch));
+        let profile = self.candidates[0].profile;
         if let Some(draft) = self.suggestion.as_mut().and_then(|s| s.draft.as_mut()) {
             let message = tr("Review all ten cells. Edit any value before applying. Building the ZIP is a separate step.");
             crate::a11y::announce(&ui.label(message), message);
@@ -196,7 +197,7 @@ impl WatchfaceSetup {
                 .push_id((grid_id, "draft"), |ui| {
                     let buttons = ui
                         .horizontal(|ui| {
-                            let valid = draft.validate().is_ok();
+                            let valid = draft.validate(profile).is_ok();
                             (
                                 ui.add_enabled(enabled && valid, egui::Button::new(tr("Apply suggested cells"))).clicked(),
                                 ui.button(tr("Discard suggestion")).clicked(),
@@ -211,7 +212,7 @@ impl WatchfaceSetup {
                 self.cancel_suggestion();
             } else if apply {
                 self.apply(ds, scope)?;
-            } else if draft.validate().is_err() {
+            } else if draft.validate(profile).is_err() {
                 ui.label(SetupError::Cells.message());
             }
             return Ok(None);
