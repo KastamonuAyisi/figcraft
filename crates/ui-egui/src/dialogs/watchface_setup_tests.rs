@@ -179,3 +179,39 @@ fn raw_cell_values_require_every_field_explicit_and_valid() {
         }
     }
 }
+
+
+fn profile_fixture(active_size: [f64; 2], aod_size: [f64; 2]) -> (DocState, NodeId, NodeId) {
+    let mut doc = Document::new("synthetic native profile pair");
+    let page = doc.pages[0];
+    let a = doc.create(page, NodeKind::Frame, "morning", 0., 0., active_size[0], active_size[1]).unwrap();
+    let b = doc.create(page, NodeKind::Frame, "moon", 500., 0., aod_size[0], aod_size[1]).unwrap();
+    for (root, [width, height]) in [(a, active_size), (b, aod_size)] {
+        doc.create(root, NodeKind::Text(TextData::new("10:08").into()), "time", (width - 160.) / 2., (height - 60.) / 2., 160., 60.)
+            .unwrap();
+    }
+    let mut ds = DocState::new(doc, None);
+    ds.selection = vec![a, b];
+    (ds, a, b)
+}
+
+#[test]
+fn matching_408_by_480_pair_can_enter_native_reference_setup() {
+    let (ds, a, b) = profile_fixture([408., 480.], [408., 480.]);
+    let mut setup = WatchfaceSetup::capture(&ds).expect("matching exact 408 × 480 native reference pair enters setup");
+    complete(&mut setup, a);
+    let prepared = setup.prepare(&ds).expect("matching profile survives preparation");
+    assert_eq!(prepared.active.root.id, a);
+    assert_eq!(prepared.aod.root.id, b);
+    assert_eq!(prepared.active.mode, SampleMode::Active);
+    assert_eq!(prepared.aod.mode, SampleMode::Aod);
+    assert!(Arc::ptr_eq(&prepared.source, &ds.doc));
+}
+
+#[test]
+fn mixed_466_and_408_profiles_cannot_enter_native_reference_setup() {
+    for (active_size, aod_size) in [([466., 466.], [408., 480.]), ([408., 480.], [466., 466.])] {
+        let (ds, _, _) = profile_fixture(active_size, aod_size);
+        assert!(matches!(WatchfaceSetup::capture(&ds), Err(SetupError::Frame)));
+    }
+}
