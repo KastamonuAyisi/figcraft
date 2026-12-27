@@ -35,10 +35,29 @@ pub(super) enum SetupError {
     Cells,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FrameProfile {
+    Hwhd09,
+    Hwhd13,
+}
+
+impl FrameProfile {
+    fn from_dimensions(width: f64, height: f64) -> Result<Self, SetupError> {
+        if width == f64::from(SIDE) && height == f64::from(SIDE) {
+            Ok(Self::Hwhd09)
+        } else if width == 408. && height == 480. {
+            Ok(Self::Hwhd13)
+        } else {
+            Err(SetupError::Frame)
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct FaceIdentity {
     root: NodeKey,
     text: NodeKey,
+    profile: FrameProfile,
 }
 
 fn settled(ds: &DocState) -> Result<(), SetupError> {
@@ -60,14 +79,13 @@ fn face(doc: &Document, page: NodeId, id: NodeId) -> Result<FaceIdentity, SetupE
         || !r.visible
         || r.name.trim().is_empty()
         || r.guid.is_zero()
-        || r.width != f64::from(SIDE)
-        || r.height != f64::from(SIDE)
         || [a, b, c, d] != [1., 0., 0., 1.]
         || !x.is_finite()
         || !y.is_finite()
     {
         return Err(SetupError::Frame);
     }
+    let profile = FrameProfile::from_dimensions(r.width, r.height)?;
     // Current bound-digital engine admits exactly one direct Text child; explicit frame pairing
     // distinguishes modes. No attempt to guess which of several text nodes is the clock.
     let [text] = r.children.as_slice() else {
@@ -77,7 +95,7 @@ fn face(doc: &Document, page: NodeId, id: NodeId) -> Result<FaceIdentity, SetupE
     if t.parent != Some(id) || !t.visible || t.guid.is_zero() || !t.children.is_empty() || t.kind.text().is_none() {
         return Err(SetupError::Text);
     }
-    Ok(FaceIdentity { root: NodeKey { id, guid: r.guid }, text: NodeKey { id: *text, guid: t.guid } })
+    Ok(FaceIdentity { root: NodeKey { id, guid: r.guid }, text: NodeKey { id: *text, guid: t.guid }, profile })
 }
 
 fn mode_index(mode: SampleMode) -> usize {
@@ -150,6 +168,9 @@ impl WatchfaceSetup {
             return Err(SetupError::Pair);
         }
         let candidates = [face(&ds.doc, ds.page, *a)?, face(&ds.doc, ds.page, *b)?];
+        if candidates[0].profile != candidates[1].profile {
+            return Err(SetupError::Frame);
+        }
         let keys = [candidates[0].root, candidates[0].text, candidates[1].root, candidates[1].text];
         if keys.iter().map(|k| k.guid).collect::<std::collections::BTreeSet<_>>().len() != 4
             || keys.iter().map(|k| k.id).collect::<std::collections::BTreeSet<_>>().len() != 4
@@ -167,6 +188,16 @@ impl WatchfaceSetup {
             notice: None,
             edit_epoch: 0,
         })
+    }
+
+    fn require_export_profile(&self) -> Result<(), SetupError> {
+        // Capture identifies the rectangular profile, but cell/render/ZIP support is not wired yet.
+        // No ready object or suggestion may leave this stage before the entire profile is supported.
+        if self.candidates[0].profile == FrameProfile::Hwhd09 {
+            Ok(())
+        } else {
+            Err(SetupError::Frame)
+        }
     }
 
     pub(super) fn suggested_active(&self) -> Option<NodeId> {
@@ -224,11 +255,12 @@ impl WatchfaceSetup {
 
     pub(super) fn prepare(&self, ds: &DocState) -> Result<PreparedWatchface, SetupError> {
         recheck(ds, &self.source, self.uid, self.page)?;
+        self.require_export_profile()?;
         let active = self.active.ok_or(SetupError::Unassigned)?;
         let build = |mode, i: usize| -> Result<WatchfaceKitFace, SetupError> {
             let identity = self.candidates[i];
             let live = face(&ds.doc, self.page, identity.root.id)?;
-            if live.root != identity.root || live.text != identity.text {
+            if live.root != identity.root || live.text != identity.text || live.profile != identity.profile {
                 return Err(SetupError::Stale);
             }
             Ok(WatchfaceKitFace { mode, root: identity.root, text: identity.text, slots: Self::slots(&self.cells, mode)? })
@@ -291,6 +323,7 @@ impl WatchfaceSetup {
     ) -> Result<Option<PreparedWatchface>, SetupError> {
         use crate::i18n::tr;
         recheck(ds, &self.source, self.uid, self.page)?;
+        self.require_export_profile()?;
         ui.label(tr("HWHD09 · 466 × 466 · native reference resources only; not Huawei HWT."));
         ui.label(tr("Choose the ACTIVE frame and text. The other pair is AOD."));
         let suggested = self.suggested_active();
