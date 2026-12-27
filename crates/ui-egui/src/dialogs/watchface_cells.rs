@@ -1,5 +1,7 @@
 //! Native-only review transaction. The worker owns no UI, picker or document write access.
-use super::{DocState, FrameProfile, PreparedWatchface, RawCells, SampleMode, SetupError, SuggestionScope, WatchfaceKitFace, WatchfaceSetup, recheck};
+use super::{
+    DocState, FrameProfile, PreparedWatchface, RawCells, SampleMode, SetupError, SuggestionScope, WatchfaceKitFace, WatchfaceSetup, recheck,
+};
 use crate::i18n::tr;
 use figcraft_engine::cmd::file::watchface_kit::{
     WatchfaceKitError,
