@@ -170,12 +170,12 @@ fn prepared_worker_rejects_actual_edit_then_undo_to_same_arc() {
 #[test]
 fn raw_cell_values_require_every_field_explicit_and_valid() {
     let valid = ["0", "0", "1", "1"].map(String::from);
-    assert_eq!(parse_cell(&valid).unwrap(), PixelCell { x: 0, y: 0, width: 1, height: 1 });
+    assert_eq!(parse_cell(FrameProfile::Hwhd09, &valid).unwrap(), PixelCell { x: 0, y: 0, width: 1, height: 1 });
     for field in 0..4 {
         for invalid in ["", "-1", "467", "12.5", "4294967296", "x", " 0", "+1"] {
             let mut values = valid.clone();
             values[field] = invalid.into();
-            assert!(parse_cell(&values).is_err(), "{field}: {invalid:?}");
+            assert!(parse_cell(FrameProfile::Hwhd09, &values).is_err(), "{field}: {invalid:?}");
         }
     }
 }
@@ -279,4 +279,42 @@ fn square_cell_preserves_466_pixel_bounds() {
             assert_eq!(setup.set_cell(mode, SampleRole::HourHigh, cell), Err(SetupError::Cells));
         }
     }
+}
+
+#[test]
+fn rectangular_cell_bounds_are_positive_and_checked() {
+    let profile = FrameProfile::Hwhd13;
+    for cell in [
+        PixelCell { x: 0, y: 0, width: 0, height: 1 },
+        PixelCell { x: 0, y: 0, width: 1, height: 0 },
+        PixelCell { x: 407, y: 479, width: 2, height: 1 },
+        PixelCell { x: 407, y: 479, width: 1, height: 2 },
+        PixelCell { x: 0, y: 480, width: 1, height: 1 },
+        PixelCell { x: u32::MAX, y: 0, width: 1, height: 1 },
+        PixelCell { x: 0, y: u32::MAX, width: 1, height: 1 },
+    ] {
+        assert!(!cell_ok(profile, cell));
+    }
+    assert!(cell_ok(profile, PixelCell { x: 0, y: 0, width: 408, height: 480 }));
+    assert!(parse_cell(profile, &["0", "480", "1", "1"].map(String::from)).is_err());
+    assert!(parse_cell(profile, &["407", "479", "1", "2"].map(String::from)).is_err());
+}
+
+#[test]
+fn rectangular_slots_reject_overlap_and_invalid_replacement() {
+    let (ds, a, _) = profile_fixture([408., 480.], [408., 480.]);
+    let mut setup = WatchfaceSetup::capture(&ds).unwrap();
+    setup.assign_active(a).unwrap();
+    let profile = setup.candidates[0].profile;
+    for mode in [SampleMode::Active, SampleMode::Aod] {
+        for (i, role) in ROLES.into_iter().enumerate() {
+            setup.set_cell(mode, role, PixelCell { x: 403 + i as u32, y: 479, width: 1, height: 1 }).unwrap();
+        }
+        assert_eq!(WatchfaceSetup::slots(profile, &setup.cells, mode).unwrap().len(), 5);
+        assert!(setup.set_cell(mode, SampleRole::MinuteLow, PixelCell { x: 408, y: 479, width: 1, height: 1 }).is_err());
+        assert!(matches!(WatchfaceSetup::slots(profile, &setup.cells, mode), Err(SetupError::Cells)));
+        setup.set_cell(mode, SampleRole::MinuteLow, PixelCell { x: 406, y: 479, width: 1, height: 1 }).unwrap();
+        assert!(matches!(WatchfaceSetup::slots(profile, &setup.cells, mode), Err(SetupError::Cells)));
+    }
+    assert!(matches!(setup.prepare(&ds), Err(SetupError::Frame)));
 }
