@@ -1,0 +1,146 @@
+name: Watchface Stage B MSVC final-head smoke (test only)
+on:
+  push:
+    branches: ['test/watchface-stageb-msvc-final-3c94ca12fee4']
+    paths: ['.github/workflows/watchface-stageb-msvc-test.yml']
+permissions:
+  contents: read
+concurrency:
+  group: watchface-stageb-msvc-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    if: github.repository == 'KastamonuAyisi/figcraft' && github.ref == 'refs/heads/test/watchface-stageb-msvc-final-3c94ca12fee4' && github.run_attempt == 1 && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: always
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      FIGCRAFT_BUILD_CHANNEL: nightly-v1
+      FIGCRAFT_VERSION: '0.21.0-nightly.20261227.1.1.g3c94ca12fee4'
+      FIGCRAFT_REQUIRE_WINRES: '1'
+      CRAFT_FONTS_REQUIRED: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify only the test workflow changed
+        run: |
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head.Trim() -cne $env:GITHUB_SHA) { throw 'Checkout SHA mismatch' }
+          $parent = git rev-parse HEAD^
+          if ($LASTEXITCODE -ne 0 -or $parent.Trim() -cne '3c94ca12fee44e2e4add02aecd05d0ba701e023d') { throw 'Unexpected exact reviewed PR head' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 1 -or $changed -notcontains '.github/workflows/watchface-stageb-msvc-test.yml') { throw 'Unexpected test commit scope' }
+          Write-Output "Base: $parent; changed paths: $($changed.Count); head: $env:GITHUB_SHA"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-fonts
+          ref: 24784f1552471dad877558495d2f3acfc50430c5
+          path: craft-fonts
+          persist-credentials: false
+      - name: Install pinned Rust target (hosted runner only)
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+          rustc +1.95.0 -vV
+          if ($LASTEXITCODE -ne 0) { throw 'Rust version query failed' }
+          cargo +1.95.0 --version
+          if ($LASTEXITCODE -ne 0) { throw 'Cargo version query failed' }
+          Get-PSDrive C,D -ErrorAction SilentlyContinue | Select-Object Name,Free
+      - name: Exact source fmt and Windows watchface regressions
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          FIGCRAFT_BUILD_SHA: 3c94ca12fee44e2e4add02aecd05d0ba701e023d
+        run: |
+          cargo +1.95.0 fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'Formatting check failed' }
+          foreach ($package in @('figcraft-engine','figcraft-ui-egui')) {
+            $output = @(& cargo +1.95.0 test --locked --target x86_64-pc-windows-msvc -p $package --lib watchface -- --test-threads=1 2>&1)
+            $code = $LASTEXITCODE
+            $output | ForEach-Object { Write-Output $_ }
+            if ($code -ne 0) { throw "Watchface regression failed: $package ($code)" }
+            $summary = @($output | ForEach-Object { $_.ToString() } | Where-Object { $_ -match 'test result: ok\. [1-9][0-9]* passed; 0 failed;' })
+            if ($summary.Count -ne 1) { throw "Missing nonzero passing test result: $package" }
+            "$package : $($summary[0])" >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Build unsigned development executable
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          FIGCRAFT_BUILD_SHA: 3c94ca12fee44e2e4add02aecd05d0ba701e023d
+        run: |
+          cargo +1.95.0 build --locked -p figcraft --bin figcraft --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - name: Verify loader, exact version and binary SHA256
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'target/x86_64-pc-windows-msvc/debug/figcraft.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing executable' }
+          $item = Get-Item -LiteralPath $exe
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          Write-Output "Binary bytes: $($item.Length); SHA256: $sha"
+          $output = & $exe --version 2>&1
+          $code = $LASTEXITCODE
+          Write-Output "Exit code: $code; version: $output"
+          if ($code -ne 0) { throw "Executable loader/version failed: $code" }
+          $expected = 'FigCraft 0.21.0-nightly.20261227.1.1.g3c94ca12fee4 (nightly-v1)'
+          if (($output -join "`n").Trim() -cne $expected) { throw 'Unexpected version string' }
+          "MSVC headless smoke only. Bytes: $($item.Length). SHA256: $sha. No GUI/HWT/release verification." >> $env:GITHUB_STEP_SUMMARY
+      - name: Stage bounded unsigned test bundle
+        run: |
+          $source = '3c94ca12fee44e2e4add02aecd05d0ba701e023d'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'target/x86_64-pc-windows-msvc/debug/figcraft.exe'
+          $stage = Join-Path $env:RUNNER_TEMP 'stageb-msvc-final-test-artifact'
+          if (Test-Path -LiteralPath $stage) { throw 'Unexpected existing staging directory' }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'figcraft.exe')
+          foreach ($name in @('README.md','LICENSE-MIT','LICENSE-APACHE','NOTICE','ATTRIBUTION.md')) {
+            $file = Join-Path $env:GITHUB_WORKSPACE $name
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required notice missing: $name" }
+            Copy-Item -LiteralPath $file -Destination $stage
+          }
+          $fonts = Join-Path $env:GITHUB_WORKSPACE 'craft-fonts/fonts'
+          $licenses = @(Get-ChildItem -LiteralPath $fonts -Directory | ForEach-Object {
+            $ofl = Join-Path $_.FullName 'OFL.txt'
+            if (Test-Path -LiteralPath $ofl -PathType Leaf) {
+              Copy-Item -LiteralPath $ofl -Destination (Join-Path $stage "OFL-$($_.Name).txt")
+              $ofl
+            }
+          })
+          if ($licenses.Count -lt 1) { throw 'Pinned font license collection empty' }
+          $copy = Join-Path $stage 'figcraft.exe'
+          $bytes = (Get-Item -LiteralPath $copy).Length
+          $sha = (Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha -cne (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'Staged executable hash mismatch' }
+          "$sha  figcraft.exe" | Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS.txt') -Encoding ascii
+          @(
+            'FigCraft Stage B MSVC x64 development test bundle. NOT an official release or installer.',
+            "Source commit: $source (source unchanged; only the test workflow changed).",
+            "Workflow commit: $env:GITHUB_SHA; run: $env:GITHUB_RUN_ID.",
+            "Executable: $bytes bytes; SHA256: $sha.",
+            'Unsigned debug console build, Rust 1.95.0, static CRT target flag as in upstream packaging.',
+            'Targeted Windows watchface tests and version query passed on the hosted Windows runner; GUI, hardware, Nova, Huawei HWT, publication and release are not verified.',
+            'No installation, CLI helper, portable marker, auto-update, account or credential files are included.',
+            'Do not replace an installed FigCraft. Keep the licensing/attribution notices with this test executable.'
+          ) | Set-Content -LiteralPath (Join-Path $stage 'TEST-README.txt') -Encoding utf8
+          $files = @(Get-ChildItem -LiteralPath $stage -File)
+          if (@($files | Where-Object { $_.Extension -eq '.exe' }).Count -ne 1) { throw 'Unexpected executable count' }
+          $total = ($files | Measure-Object -Property Length -Sum).Sum
+          if ($total -gt 280000000) { throw "Artifact source exceeds the 280MB fail-closed cap: $total bytes" }
+          Write-Output "Artifact source: $($files.Count) files; $total bytes; font notices: $($licenses.Count)"
+      - name: Upload one-day test artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: figcraft-watchface-stageb-msvc-final-test-${{ github.sha }}
+          path: ${{ runner.temp }}/stageb-msvc-final-test-artifact
+          retention-days: 1
+          compression-level: 6
+          if-no-files-found: error
+          overwrite: false
+          include-hidden-files: false
