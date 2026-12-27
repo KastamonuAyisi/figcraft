@@ -180,15 +180,13 @@ fn raw_cell_values_require_every_field_explicit_and_valid() {
     }
 }
 
-
 fn profile_fixture(active_size: [f64; 2], aod_size: [f64; 2]) -> (DocState, NodeId, NodeId) {
     let mut doc = Document::new("synthetic native profile pair");
     let page = doc.pages[0];
     let a = doc.create(page, NodeKind::Frame, "morning", 0., 0., active_size[0], active_size[1]).unwrap();
     let b = doc.create(page, NodeKind::Frame, "moon", 500., 0., aod_size[0], aod_size[1]).unwrap();
     for (root, [width, height]) in [(a, active_size), (b, aod_size)] {
-        doc.create(root, NodeKind::Text(TextData::new("10:08").into()), "time", (width - 160.) / 2., (height - 60.) / 2., 160., 60.)
-            .unwrap();
+        doc.create(root, NodeKind::Text(TextData::new("10:08").into()), "time", (width - 160.) / 2., (height - 60.) / 2., 160., 60.).unwrap();
     }
     let mut ds = DocState::new(doc, None);
     ds.selection = vec![a, b];
