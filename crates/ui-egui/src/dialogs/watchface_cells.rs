@@ -79,6 +79,7 @@ impl WatchfaceSetup {
     }
 
     fn assignments(&self, ds: &DocState) -> Result<[WatchfaceKitFace; 2], WatchfaceKitError> {
+        self.require_export_profile().map_err(|_| WatchfaceKitError::Geometry)?;
         let current = self.candidates.map(|c| c.root.id);
         if !self.empty() || ds.selection.as_slice() != current || recheck(ds, &self.source, self.uid, self.page).is_err() {
             return Err(WatchfaceKitError::StaleSource);
