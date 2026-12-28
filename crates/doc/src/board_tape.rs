@@ -150,3 +150,37 @@ pub fn tape_outline(len: f64, w: f64) -> BezPath {
     p.close_path();
     p
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grid_print_stays_inside_the_torn_ends() {
+        let bounds = TapePattern::Grid.path(20.0, 32.0).bounding_box();
+        assert_eq!(bounds.x0, 4.0);
+        assert_eq!(bounds.x1, 16.0);
+        assert_eq!(bounds.y0, 0.0);
+        assert_eq!(bounds.y1, 32.0);
+    }
+
+    #[test]
+    fn grid_print_stays_inside_a_thin_strip() {
+        let bounds = TapePattern::Grid.path(50.0, 0.5).bounding_box();
+        assert_eq!(bounds.x0, 4.0);
+        assert_eq!(bounds.x1, 46.0);
+        assert_eq!(bounds.y0, 0.0);
+        assert_eq!(bounds.y1, 0.5);
+    }
+
+    #[test]
+    fn ordinary_grid_keeps_its_interior_lines_and_gaps() {
+        let path = TapePattern::Grid.path(40.0, 32.0);
+        for (x, y) in [(16.0, 5.0), (28.0, 5.0), (8.0, 32.0 / 3.0), (8.0, 64.0 / 3.0)] {
+            assert!(path.winding(Point::new(x, y)) != 0);
+        }
+        for (x, y) in [(15.0, 5.0), (20.0, 5.0), (8.0, 8.0), (8.0, 16.0)] {
+            assert_eq!(path.winding(Point::new(x, y)), 0);
+        }
+    }
+}
