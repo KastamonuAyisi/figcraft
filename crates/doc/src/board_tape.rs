@@ -119,11 +119,11 @@ impl TapePattern {
             TapePattern::Grid => {
                 let t = 1.0;
                 for y in [w / 3.0, w * 2.0 / 3.0] {
-                    rect(&mut p, Point::new(x0, y - t / 2.0), Point::new(x1, y + t / 2.0));
+                    rect(&mut p, Point::new(x0, (y - t / 2.0).max(0.0)), Point::new(x1, (y + t / 2.0).min(w)));
                 }
                 for i in 1..=steps {
                     let x = x0 + i as f64 * step;
-                    rect(&mut p, Point::new(x - t / 2.0, 0.0), Point::new(x + t / 2.0, w));
+                    rect(&mut p, Point::new(x - t / 2.0, 0.0), Point::new((x + t / 2.0).min(x1), w));
                 }
             }
         }
