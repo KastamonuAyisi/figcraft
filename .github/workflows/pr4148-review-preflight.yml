@@ -1,0 +1,133 @@
+name: FigCraft PR4148 maintainer-review native preflight (test only)
+on:
+  push:
+    branches: ['test/pr4148-review-d1698de-2fe08c8e-20261228']
+    paths: ['.github/workflows/pr4148-review-preflight.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pr4148-review-preflight-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.repository == 'KastamonuAyisi/figcraft' && github.ref == 'refs/heads/test/pr4148-review-d1698de-2fe08c8e-20261228' && github.run_attempt == 1 && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      BASE_SHA: 'd1698dec1ad82ae8fbe2855319af85f8b29c32e6'
+      SOURCE_SHA: '8701a538a2226cd4bfe441b5342e9f5d9e85b17a'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: '3'
+      CRAFT_FONTS_REQUIRED: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify exact candidate source and test-only workflow
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^^)" = "$BASE_SHA"
+          test "$(git rev-parse "$BASE_SHA^{tree}")" = 'b6eec1c834578c80e002f09d683dd88c819038e3'
+          test "$(git rev-parse "$SOURCE_SHA^{tree}")" = 'fa7a237fa7d9382096baeccd10f5c00a7a6bbd7c'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/pr4148-review-preflight.yml'
+          test "$(git diff --name-only "$BASE_SHA" "$SOURCE_SHA")" = "$(printf '%s\n' 'crates/engine/src/canvas/textpreview.rs' 'crates/engine/src/doc_state.rs' 'crates/engine/src/session/exec.rs' 'crates/engine/src/session/undo.rs' 'crates/engine/src/watchface_preview/bound_digital.rs' 'crates/engine/src/watchface_preview/bound_digital_tests.rs' 'crates/ui-egui/src/dialogs/watchface_export.rs' 'crates/ui-egui/src/dialogs/watchface_export_tests.rs' 'crates/ui-egui/src/dialogs/watchface_setup.rs' 'crates/ui-egui/src/dialogs/watchface_setup_tests.rs' 'crates/ui-egui/src/windows.rs' 'docs/watchfaces.md' | LC_ALL=C sort)"
+          test "$(git hash-object 'crates/engine/src/canvas/textpreview.rs')" = '8165a2389ad259d84a84c761c86dc465277c4bcb'
+          test "$(git hash-object 'crates/engine/src/doc_state.rs')" = '1afb412d6b7b36c55ddf2af05e6bff3f62d02d27'
+          test "$(git hash-object 'crates/engine/src/session/exec.rs')" = 'c119fa78728feaa1a6c64c291ecc4d77a7224090'
+          test "$(git hash-object 'crates/engine/src/session/undo.rs')" = 'bd509d4eb046cde1ee599264b693aaa1ede3f829'
+          test "$(git hash-object 'crates/engine/src/watchface_preview/bound_digital.rs')" = '0df5227aab645ab75e6354f2e6014e4309d90fb4'
+          test "$(git hash-object 'crates/engine/src/watchface_preview/bound_digital_tests.rs')" = 'c55eebdad45194dd761b6c6e8b34475284e4687c'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_export.rs')" = 'a4772e846cd48bc25f82d8de5b60d90307d53794'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_export_tests.rs')" = 'bbebf8f1993018e26125198f0c49a077f3b98f43'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_setup.rs')" = '61dd24f45bea3c2d2d26cc7fa26320af41483a5d'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_setup_tests.rs')" = '93f89f9e1b62a95a4bfa828edd52b9f9a9711906'
+          test "$(git hash-object 'crates/ui-egui/src/windows.rs')" = '25d427b2f14bb1a0e5a70d25d828f96585d670e7'
+          test "$(git hash-object 'docs/watchfaces.md')" = 'cc78fe3bef861fa0f385634af969feabb8b1f6c3'
+          test "$(git hash-object Cargo.lock)" = '5f76876835763777b3f080771e88ec1a6d421c87'
+          test "$(sha256sum Cargo.lock | cut -d' ' -f1)" = '1d728d2841099b076629f0e978d1d5933d5169de7f2f8287fad1dbc87b91242d'
+          git -c core.whitespace=cr-at-eol diff --check "$BASE_SHA" HEAD
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: storytold/craft-fonts
+          ref: 24784f1552471dad877558495d2f3acfc50430c5
+          path: craft-fonts
+          persist-credentials: false
+      - name: Exact native prerequisites (hosted runner only)
+        run: |
+          set -euo pipefail
+          test "$(git -C craft-fonts rev-parse HEAD)" = 24784f1552471dad877558495d2f3acfc50430c5
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          rustc +1.95.0 -vV
+          cargo +1.95.0 -vV
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev fonts-liberation fontconfig
+          fc-cache -f
+          test "$(fc-match -f '%{family}|%{style}' 'Liberation Mono:style=Regular')" = 'Liberation Mono|Regular'
+          font=$(fc-match -f '%{file}' 'Liberation Mono:style=Regular')
+          test -f "$font"
+          sha256sum "$font"
+          echo "CRAFT_FONTS_DIR=$GITHUB_WORKSPACE/craft-fonts" >> "$GITHUB_ENV"
+      - name: Locked host dependencies
+        run: |
+          set -euo pipefail
+          host=$(cargo +1.95.0 -vV | sed -n 's/^host: //p')
+          test "$host" = x86_64-unknown-linux-gnu
+          cargo +1.95.0 fetch --locked --target "$host"
+          cargo +1.95.0 metadata --locked --offline --format-version 1 --filter-platform "$host" > /dev/null
+          test "$(git hash-object Cargo.lock)" = '5f76876835763777b3f080771e88ec1a6d421c87'
+      - name: Native engine bound digital (including fill aliases)
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/pr4148-bound-digital.log"
+          cargo +1.95.0 test --locked --offline -p figcraft-engine --lib bound_digital -- --test-threads=1 2>&1 | tee "$log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log"
+          for name in synthetic_native_first_fill_spelling_does_not_change_preview_or_source synthetic_rejects_non_first_fill_and_duplicate_native_bindings synthetic_indexed_fill_keeps_strict_direct_binding_validation; do
+            grep -Fq "$name ... ok" "$log"
+          done
+          grep -E 'test result: ok\.' "$log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Native watchface UI lifecycle and setup
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/pr4148-watchface-ui.log"
+          cargo +1.95.0 test --locked --offline -p figcraft-ui-egui --lib watchface -- --test-threads=1 2>&1 | tee "$log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed;' "$log"
+          for name in running_and_ready_survive_readonly_and_checkpoint_then_save_exact_bytes ready_export_keeps_origin_while_other_window_really_switches_tabs returning_to_origin_between_observations_still_refuses_old_picker picker_keeps_origin_bytes_after_unrelated_window_navigation inactive_origin_explicitly_switched_away_and_back_invalidates_export prepared_survives_real_readonly_and_automatic_checkpoint_commands prepared_worker_rejects_actual_edit_then_undo_to_same_arc; do
+            grep -Fq "$name ... ok" "$log"
+          done
+          grep -E 'test result: ok\.' "$log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Formatting on changed package scope
+        if: always()
+        run: |
+          set -euo pipefail
+          cargo +1.95.0 fmt --check -p figcraft-engine -p figcraft-ui-egui
+      - name: Confirm exact source and lock remain unchanged
+        if: always()
+        run: |
+          set -euo pipefail
+          test "$(git hash-object 'crates/engine/src/canvas/textpreview.rs')" = '8165a2389ad259d84a84c761c86dc465277c4bcb'
+          test "$(git hash-object 'crates/engine/src/doc_state.rs')" = '1afb412d6b7b36c55ddf2af05e6bff3f62d02d27'
+          test "$(git hash-object 'crates/engine/src/session/exec.rs')" = 'c119fa78728feaa1a6c64c291ecc4d77a7224090'
+          test "$(git hash-object 'crates/engine/src/session/undo.rs')" = 'bd509d4eb046cde1ee599264b693aaa1ede3f829'
+          test "$(git hash-object 'crates/engine/src/watchface_preview/bound_digital.rs')" = '0df5227aab645ab75e6354f2e6014e4309d90fb4'
+          test "$(git hash-object 'crates/engine/src/watchface_preview/bound_digital_tests.rs')" = 'c55eebdad45194dd761b6c6e8b34475284e4687c'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_export.rs')" = 'a4772e846cd48bc25f82d8de5b60d90307d53794'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_export_tests.rs')" = 'bbebf8f1993018e26125198f0c49a077f3b98f43'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_setup.rs')" = '61dd24f45bea3c2d2d26cc7fa26320af41483a5d'
+          test "$(git hash-object 'crates/ui-egui/src/dialogs/watchface_setup_tests.rs')" = '93f89f9e1b62a95a4bfa828edd52b9f9a9711906'
+          test "$(git hash-object 'crates/ui-egui/src/windows.rs')" = '25d427b2f14bb1a0e5a70d25d828f96585d670e7'
+          test "$(git hash-object 'docs/watchfaces.md')" = 'cc78fe3bef861fa0f385634af969feabb8b1f6c3'
+          test "$(git hash-object Cargo.lock)" = '5f76876835763777b3f080771e88ec1a6d421c87'
+          git diff --exit-code
+          git diff --cached --exit-code
