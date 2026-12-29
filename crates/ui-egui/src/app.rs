@@ -67,6 +67,8 @@ impl FigApp {
             pending_dialog: None,
             #[cfg(not(target_arch = "wasm32"))]
             watchface_export: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            watchface_worker: Default::default(),
             dialog_front: None,
             ui_context: None,
             automation_roots: None,

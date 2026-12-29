@@ -22,7 +22,11 @@ mod watchface_export;
 #[cfg(not(target_arch = "wasm32"))]
 mod watchface_setup;
 #[cfg(not(target_arch = "wasm32"))]
+mod watchface_worker;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use watchface_export::{WatchfaceExportState, poll as poll_watchface};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use watchface_worker::WatchfaceWorker;
 mod find;
 mod menu_input;
 

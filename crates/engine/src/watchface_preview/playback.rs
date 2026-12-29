@@ -66,6 +66,11 @@ impl Playback {
         }
     }
 
+    /// Whole milliseconds since local midnight, retaining the sub-millisecond remainder.
+    pub fn millis_of_day(&self) -> u32 {
+        (self.position_ns / NANOS_PER_MS) as u32
+    }
+
     /// Floor only the reported civil time. The next frame retains every fractional millisecond.
     pub fn time(&self) -> Result<Time, TimeError> {
         let ms = (self.position_ns / NANOS_PER_MS) as i64;
@@ -125,6 +130,22 @@ mod tests {
             clock.advance(Duration::from_micros(10));
             assert_eq!(clock.time(), Time::new(23, 59, 59, 999));
         }
+    }
+
+    #[test]
+    fn scrub_position_reports_milliseconds_without_discarding_fraction() {
+        let mut clock = Playback::default();
+        assert_eq!(clock.millis_of_day(), 36_516_000);
+        clock.seek(23, 59, 59, 999).unwrap();
+        clock.play();
+        clock.advance(Duration::from_nanos(900_000));
+        assert_eq!(clock.millis_of_day(), 86_399_999);
+        assert_eq!(clock.time(), Time::new(23, 59, 59, 999));
+        // Reading the slider value must not consume the remaining fraction.
+        assert_eq!(clock.millis_of_day(), 86_399_999);
+        clock.advance(Duration::from_nanos(100_000));
+        assert_eq!(clock.millis_of_day(), 0);
+        assert_eq!(clock.time(), Time::new(0, 0, 0, 0));
     }
 
     #[test]
