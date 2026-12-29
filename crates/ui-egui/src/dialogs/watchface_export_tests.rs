@@ -183,6 +183,46 @@ fn stale_prepared_state_is_refused_before_worker_launch() {
     assert!(!app.watchface_export.as_ref().is_some_and(|s| matches!(s.phase, Phase::Running { .. })));
 }
 #[test]
+fn preview_job_outlives_reassignment_and_reopening_without_losing_zip_setup() {
+    let (s, a, b) = session();
+    let mut app = FigApp::new(s, Box::new(Pick(None)));
+    let ctx = egui::Context::default();
+    assert!(begin(&mut app));
+    let _ = prepared_pair(&mut app, a);
+    let (release, wait) = mpsc::channel();
+    assert!(
+        app.watchface_worker
+            .start(std::thread::Builder::new(), move || {
+                let _ = wait.recv();
+            })
+            .unwrap()
+    );
+    let prepared = prepared_pair(&mut app, b);
+    start_worker(&mut app, &ctx, prepared);
+    assert!(matches!(app.watchface_export.as_ref().map(|s| &s.phase), Some(Phase::Setup(_))));
+    app.ui.watchface_open = false;
+    poll(&mut app);
+    assert!(app.watchface_export.is_none());
+    assert!(app.watchface_worker.busy());
+
+    assert!(begin(&mut app));
+    let expected = prepared_pair(&mut app, a);
+    let prepared = prepared_pair(&mut app, a);
+    start_worker(&mut app, &ctx, prepared);
+    assert!(app.watchface_worker.busy());
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.watchface_worker.busy() {
+        poll(&mut app);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let Some(Phase::Setup(setup)) = app.watchface_export.as_ref().map(|s| &s.phase) else { panic!("setup lost") };
+    assert!(expected.same_request(&setup.prepare(app.session.ds().unwrap()).unwrap()));
+    assert!(app.pending_dialog.is_none());
+}
+
+#[test]
 fn abandoned_worker_cannot_publish_or_start_duplicate_and_late_result_is_discarded() {
     let (s, a, _) = session();
     let mut app = FigApp::new(s, Box::new(Pick(None)));

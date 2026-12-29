@@ -91,7 +91,8 @@ fn start_worker(app: &mut FigApp, ctx: &egui::Context, prepared: PreparedWatchfa
     let (tx, result) = mpsc::channel();
     let ctx = ctx.clone();
     let viewport = ctx.viewport_id();
-    let worker = std::thread::Builder::new().name("figcraft-watchface-kit".into()).stack_size(figcraft_render::RENDER_STACK).spawn(move || {
+    let builder = std::thread::Builder::new().name("figcraft-watchface-kit".into()).stack_size(figcraft_render::RENDER_STACK);
+    let worker = app.watchface_worker.start(builder, move || {
         let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             build_watchface_kit_bytes(&request.source, &request.source, request.page, "HWHD09", &request.active, &request.aod)
         }));
@@ -104,8 +105,11 @@ fn start_worker(app: &mut FigApp, ctx: &egui::Context, prepared: PreparedWatchfa
         ctx.request_repaint_of(viewport);
         ctx.request_repaint_of(egui::ViewportId::ROOT);
     });
-    state.phase =
-        if worker.is_ok() { Phase::Running { prepared, roots, result } } else { Phase::Failed(tr("Couldn't start watchface rendering").into()) };
+    state.phase = match worker {
+        Ok(true) => Phase::Running { prepared, roots, result },
+        Ok(false) => return,
+        Err(_) => Phase::Failed(tr("Couldn't start watchface rendering").into()),
+    };
 }
 fn abandon(state: WatchfaceExportState) -> Option<WatchfaceExportState> {
     match state.phase {
@@ -117,6 +121,7 @@ fn abandon(state: WatchfaceExportState) -> Option<WatchfaceExportState> {
 }
 /// Poll without file I/O. An abandoned render cannot start or authorize a second save.
 pub(crate) fn poll(app: &mut FigApp) {
+    app.watchface_worker.reap();
     let Some(mut state) = app.watchface_export.take() else {
         return;
     };
@@ -260,7 +265,17 @@ pub(super) fn show(app: &mut FigApp, ctx: &egui::Context) {
                 Phase::Setup(setup) => {
                     if let Ok(ds) = app.session.ds() {
                         let scope = state.stamp.scope(&app.windows);
-                        let prepared = match setup.fields(ui, ds, scope) {
+                        let fields = setup.fields(ui, ds, scope);
+                        // Both root and detached windows draw here through FigApp::frame.
+                        // Background polling never advances the clock or uploads a texture.
+                        let viewport = crate::windows::viewport(state.stamp.origin);
+                        setup.preview_ui(ui, ds, scope, viewport, app.clock.now(), &mut app.watchface_worker);
+                        // A worker may send its reply and wake us just before it actually exits.
+                        let busy = app.watchface_worker.busy();
+                        if busy {
+                            crate::repaint_in(ctx, 0.05);
+                        }
+                        let prepared = match fields {
                             Ok(Some(prepared)) => Some(prepared),
                             Ok(None) => return,
                             Err(e) => {
@@ -268,7 +283,11 @@ pub(super) fn show(app: &mut FigApp, ctx: &egui::Context) {
                                 None
                             }
                         };
-                        if ui.add_enabled(prepared.is_some() && !file_access::automated(), egui::Button::new(tr("Build resource ZIP"))).clicked() {
+                        if busy && prepared.is_some() {
+                            ui.weak(tr("Pause or close the clock preview, then wait for rendering to finish before building the ZIP."));
+                        }
+                        let enabled = prepared.is_some() && !busy && !file_access::automated();
+                        if ui.add_enabled(enabled, egui::Button::new(tr("Build resource ZIP"))).clicked() {
                             start = prepared;
                         }
                     }

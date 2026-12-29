@@ -1274,6 +1274,8 @@ pub struct FigApp {
     pending_dialog: Option<PendingDialog>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) watchface_export: Option<dialogs::WatchfaceExportState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) watchface_worker: dialogs::WatchfaceWorker,
     /// While a dialog's continuation runs with its pinned file put in front: the file the person
     /// had in front ([`FigApp::poll_dialog`]).
     pub(crate) dialog_front: Option<u64>,

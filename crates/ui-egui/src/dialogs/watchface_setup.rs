@@ -14,6 +14,8 @@ use std::sync::Arc;
 #[path = "watchface_cells.rs"]
 mod cells;
 use cells::Suggestion;
+#[path = "watchface_player.rs"]
+mod player;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SuggestionScope {
@@ -120,6 +122,8 @@ pub(super) struct WatchfaceSetup {
     active: Option<usize>,
     cells: RawCells,
     suggestion: Option<Box<Suggestion>>,
+    preview: Option<Box<player::Player>>,
+    preview_notice: Option<player::StopNotice>,
     notice: Option<&'static str>,
     edit_epoch: u64,
 }
@@ -166,6 +170,8 @@ impl WatchfaceSetup {
             active: None,
             cells: empty_cells(),
             suggestion: None,
+            preview: None,
+            preview_notice: None,
             notice: None,
             edit_epoch: 0,
         })
@@ -193,6 +199,7 @@ impl WatchfaceSetup {
         if self.active != Some(index) {
             self.cancel_suggestion();
             self.edit_epoch = self.edit_epoch.wrapping_add(1);
+            self.invalidate_preview();
             self.active = Some(index);
             self.cells = empty_cells();
         }
